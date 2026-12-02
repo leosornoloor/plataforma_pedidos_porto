@@ -2,6 +2,8 @@ import express, {Request, Response} from "express";
 import {randomUUID} from "node:crypto";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
+import * as grpc from "@grpc/grpc-js";
+import {HTTP_DE, reservar} from "./grpc";
 import {medirLatencia, resumenMetricas} from "./metricas";
 import {
     contarPrimosEnPool,
@@ -195,38 +197,13 @@ app.get("/pedidos", (_req: Request, res: Response) => {
 
 app.post("/pedidos", async(req: Request, res: Response) => {
     const {sku, cantidad} = req.body ?? {};
-    if(typeof sku !== "string" || !Number.isInteger(cantidad) || cantidad <= 0){
+    if(typeof sku !== "string" || !Number.isInteger(cantidad) || cantidad < -2147483648 || cantidad > 2147483647){
         res.status(400).json({error: "sku y cantidad no son los tipos de datos correctos"});
         return;
     }
     const inicio = performance.now();
     try {
-        const r = await fetch(INVENTARIO_URL + "/stock/" + encodeURIComponent(sku) + "/reservar", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({cantidad}),
-            signal: AbortSignal.timeout(TIMEOUT_MS)
-        });
-        
-        const detalle = await r.json();
-        if(r.status===404){
-            res.status(404).json(detalle);
-            return;
-        }
-        
-        if (r.status === 409) {
-            res.status(409).json(detalle);
-            return;
-        }
-        if (!r.ok) {
-            res.status(502).json({
-                error: "Inventario respondió con un error",
-                detalle
-            });
-        return;
-        }
+        await reservar(sku, cantidad, TIMEOUT_MS);
 
         const pedido: Pedidos = {id: randomUUID(), sku, cantidad, creadoEn: new Date().toISOString()};
         pedidos.push(pedido);
@@ -234,11 +211,9 @@ app.post("/pedidos", async(req: Request, res: Response) => {
 
     } catch (error){
         const duracionMS = Math.round(performance.now()-inicio);
-        const e = error as Error & {cause ?: {code?: string}};
-        const motivo = e.name === "TimeoutError" ? "inventario no respondido en " +TIMEOUT_MS + "ms": 
-        "No se pudo conectar con Inventario " + (e.cause?.code ?? e.message);
-        console.error("pedidos " + motivo);
-        res.status(503).json({error: "inventario no disponible ", motivo, duracionMS});
+        const e = error as grpc.ServiceError;
+        const estado = HTTP_DE[e.code] ?? 502;
+        res.status(estado).json({error: e.details ?? e.message, duracionMS});
     }
 });
 

@@ -1,9 +1,11 @@
 import express, {Request, Response} from "express";
+import { iniciarGrpc } from "./grpc";
 
 const PORT = Number (process.env.PORT ?? 3001);
 const RETARDO_MS =Number(process.env.RETARDO_MS ?? 0);
-const stock = new Map<String, number>([
+const stock = new Map<string, number>([
 ['MOUSE-USB', 40],
+['SORNOZA-USB', 25],
 ['Laptop-14', 5],
 ['Iphone 18', 5],
 ['Ipad', 6],
@@ -84,3 +86,5 @@ app.post("/stock/:sku/reservar", async (req: Request<{sku: string}>, res: Respon
 app.listen(PORT, () => {
     console.log(`Servicio inventario escuchando en puerto ${PORT} retraso ${RETARDO_MS} ms`)
 });
+
+iniciarGrpc(stock, RETARDO_MS);
